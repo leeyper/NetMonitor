@@ -35,6 +35,23 @@
 - 零子进程心跳：系统代理走 Chromium 解析器、TUN 走网卡枚举、进程走管道存在性
 - `@electron/packager` 打包脚本，图标运行时合成，无二进制资源入库
 
+### 变更
+
+- 应用对外名称统一为 **NetMonitor**：可执行文件 `NetMonitor.exe`、数据目录 `%APPDATA%\NetMonitor`、托盘与日志标识同步更新
+- npm 包名定为 `netmonitor`（npm 要求全小写），`productName` 为 `NetMonitor`
+- 首次启动自动从旧目录 `%APPDATA%\netwatch` 迁移 `config.json`，窗口位置、自启勾选与网络基线不丢失
+- 新增英文文档 `README.en.md`，中英文版本顶部互为切换入口
+- `scripts/start.js` 统一清除 `ELECTRON_RUN_AS_NODE`，避免 Electron 退化为 Node 进程
+
+### 验证
+
+| 项 | 结果 |
+| --- | --- |
+| 状态机单元测试 | 15 / 15 通过 |
+| 全链路探测 | 识别 mihomo v1.19.33，出口探测 0.8–2.3s，判定 HEALTHY |
+| 打包产物 | `NetMonitor-win32-x64/NetMonitor.exe`，启动后正常迁移旧配置并判绿 |
+| 仓库状态 | 27 个文件入库，`node_modules` / `dist` / `build` 均被忽略 |
+
 ### 已知限制
 
 - Electron 运行时约 305 MB

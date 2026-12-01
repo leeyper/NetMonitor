@@ -270,6 +270,10 @@ When adding or changing a state rule, add the corresponding case to `test/state.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for the full release history.
+
 ## License
 
 [MIT](LICENSE)

@@ -273,6 +273,10 @@ npm run check   # 在你本机跑通完整判定链
 
 详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
+## 更新日志
+
+版本变更与修复项的完整记录见 [CHANGELOG.md](CHANGELOG.md)。
+
 ## 许可证
 
 [MIT](LICENSE)
