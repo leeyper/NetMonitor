@@ -26,6 +26,10 @@ let everSuccess = false;
 let lastHeartbeatOk = startedAt;
 let failStreak = 0;
 let dragOrigin = null;
+let dragActive = false;
+let expectSize = { w: WIN_W, h: WIN_H };
+let lastResizeFix = 0;
+let lastGoodPos = null;
 let timerHeartbeat = null;
 let timerEgress = null;
 let lastEgressAt = 0;
@@ -83,7 +87,16 @@ function graceActive() {
   return !everSuccess && (Date.now() - startedAt) < cfg.startupGraceSec * 1000;
 }
 
-async function heartbeat() {
+let heartbeatBusy = false;
+
+/** 心跳互斥包装：避免连点刷新时多个心跳并发，互相覆盖 facts */
+function heartbeat() {
+  if (heartbeatBusy) return Promise.resolve();
+  heartbeatBusy = true;
+  return heartbeatOnce().finally(() => { heartbeatBusy = false; });
+}
+
+async function heartbeatOnce() {
   const now = Date.now();
   const rt = probe.readVergeRuntime();
 
@@ -228,16 +241,26 @@ function pickGroup(proxies) {
   return groups[0] || null;
 }
 
+let egressBusy = false;
 async function runEgress() {
-  const port = facts.mixedPort || probe.readVergeRuntime().mixedPort;
-  const r = await probe.checkEgress(port, 6000);
-  facts.egressOk = r.ok;
-  facts.egressChecked = true;
-  facts.egressError = r.error;
-  facts.egressMs = r.ms;
-  lastEgressAt = Date.now();
-  log('出口探测 ' + (r.ok ? 'OK' : 'FAIL(' + r.error + ')') + ' ' + r.ms + 'ms port=' + port);
-  recompute();
+  // 单击刷新与定时器可能同时触发；并发的探测只会互相竞争带宽，
+  // 还会把 lastEgressAt 写成乱序值，因此同一时刻只允许一个出口探测。
+  if (egressBusy) return;
+  egressBusy = true;
+  try {
+    if (process.env.NETMONITOR_TRACE === '1') log('TRACE egress start');
+    const port = facts.mixedPort || probe.readVergeRuntime().mixedPort;
+    const r = await probe.checkEgress(port, 6000);
+    facts.egressOk = r.ok;
+    facts.egressChecked = true;
+    facts.egressError = r.error;
+    facts.egressMs = r.ms;
+    lastEgressAt = Date.now();
+    log('出口探测 ' + (r.ok ? 'OK' : 'FAIL(' + r.error + ')') + ' ' + r.ms + 'ms port=' + port);
+    recompute();
+  } finally {
+    egressBusy = false;
+  }
 }
 
 // ---------------------------------------------------------------- 状态发布
@@ -311,7 +334,7 @@ function publish(dim) {
 
 function diagnosticText() {
   const lines = [];
-  lines.push('NetMonitor v0.1.0 诊断');
+  lines.push('NetMonitor v' + app.getVersion() + ' 诊断');
   lines.push('时间: ' + new Date().toLocaleString());
   lines.push('状态: ' + current.state + ' / ' + current.reason);
   lines.push('--- 探测项 ---');
@@ -341,11 +364,48 @@ function clampToDisplay(x, y) {
   return { x: b.x + b.width - WIN_W - 24, y: b.y + b.height - WIN_H - 24 };
 }
 
+/**
+ * 锁定窗口尺寸
+ *
+ * 无边框窗口在 Windows 下仍可能被系统手势（双击、长按拖拽到屏幕边缘）触发最大化；
+ * 一旦最大化，`.card` 是 100%×100% 就会铺满整屏，表现为"窗口无限扩大"。
+ * 把 min/max 设为同一尺寸是最硬的一道约束：尺寸相同的窗口无法被放大。
+ */
+function lockSize(w, h) {
+  if (!win || win.isDestroyed()) return;
+  win.setMinimumSize(w, h);
+  win.setMaximumSize(w, h);
+  win.setResizable(false);
+  win.setMaximizable(false);
+  win.setFullScreenable(false);
+  // 以系统实际给出的尺寸为准：透明无边框窗口在部分环境下会比请求值多 1–3px，
+  // 若强行按请求值还原，会和系统反复拉锯，反而制造出持续的 resize。
+  const [aw, ah] = win.getSize();
+  expectSize = (Math.abs(aw - w) <= 6 && Math.abs(ah - h) <= 6) ? { w: aw, h: ah } : { w, h };
+}
+
+/**
+ * 把窗口拉回预期尺寸
+ * 关键点：窗口处于最大化/全屏时，setSize/setBounds 会被系统忽略，
+ * 必须先退出该状态，再在下一帧改尺寸。
+ */
+function restoreWindowSize() {
+  if (!win || win.isDestroyed()) return;
+  if (win.isFullScreen()) win.setFullScreen(false);
+  if (win.isMaximized()) win.unmaximize();
+  const [cw, ch] = win.getSize();
+  if (cw === expectSize.w && ch === expectSize.h) return;
+  const [x, y] = win.getPosition();
+  const p = lastGoodPos || { x, y };
+  win.setBounds({ x: p.x, y: p.y, width: expectSize.w, height: expectSize.h }, false);
+}
+
 function createWindow() {
   const b = screen.getPrimaryDisplay().workArea;
   const saved = cfg.pos && typeof cfg.pos.x === 'number' ? cfg.pos : null;
   const pos = clampToDisplay(saved ? saved.x : b.x + b.width - WIN_W - 24,
     saved ? saved.y : b.y + b.height - WIN_H - 24);
+  lastGoodPos = { x: pos.x, y: pos.y };
 
   const w = cfg.dotOnly ? DOT_SIZE : WIN_W;
   const h = cfg.dotOnly ? DOT_SIZE : WIN_H;
@@ -373,13 +433,36 @@ function createWindow() {
 
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.setAlwaysOnTop(cfg.alwaysOnTop, 'screen-saver');
+  lockSize(w, h);
+
+  // 四重兜底：即使系统或其它代码改了尺寸，也会立刻回到预期大小
+  win.on('maximize', () => setImmediate(restoreWindowSize));
+  win.on('enter-full-screen', () => setImmediate(restoreWindowSize));
+  win.on('will-resize', e => e.preventDefault());
+  win.on('resize', () => {
+    if (!win || win.isDestroyed()) return;
+    const [cw, ch] = win.getSize();
+    // 允许 2px 误差：高 DPI 缩放下 DIP 与物理像素取整会差 1px
+    if (Math.abs(cw - expectSize.w) <= 2 && Math.abs(ch - expectSize.h) <= 2) return;
+    if (dragActive) return;                  // 拖动中由 drag-move 钉住尺寸，这里不插手
+    const now = Date.now();
+    if (now - lastResizeFix < 300) return;   // 防止自身 setBounds 触发递归
+    lastResizeFix = now;
+    log('窗口被异常改变为 ' + cw + 'x' + ch + '，尝试恢复为 ' + expectSize.w + 'x' + expectSize.h);
+    setImmediate(restoreWindowSize);
+  });
+
   win.once('ready-to-show', () => {
     win.showInactive();
     publish(false);
   });
   win.on('moved', () => {
     if (!win || win.isDestroyed()) return;
+    const [cw, ch] = win.getSize();
+    // 尺寸异常时（如被系统最大化后的 0,0）不写入配置，避免下次启动跑到左上角
+    if (Math.abs(cw - expectSize.w) > 2 || Math.abs(ch - expectSize.h) > 2) return;
     const [x, y] = win.getPosition();
+    lastGoodPos = { x, y };
     store.save({ pos: { x, y } });
     cfg = store.get();
   });
@@ -389,7 +472,10 @@ function createWindow() {
 function applyDotOnly() {
   if (!win || win.isDestroyed()) return;
   const [x, y] = win.getPosition();
-  win.setSize(cfg.dotOnly ? DOT_SIZE : WIN_W, cfg.dotOnly ? DOT_SIZE : WIN_H, false);
+  const w = cfg.dotOnly ? DOT_SIZE : WIN_W;
+  const h = cfg.dotOnly ? DOT_SIZE : WIN_H;
+  lockSize(w, h);
+  win.setSize(w, h, false);
   win.setPosition(x, y);
   publish(false);
 }
@@ -467,11 +553,22 @@ function createTray() {
 
 function registerIpc() {
   ipcMain.on('drag-start', () => {
+    dragActive = true;
     if (win && !win.isDestroyed()) dragOrigin = win.getPosition();
   });
   ipcMain.on('drag-move', (e, d) => {
     if (!win || win.isDestroyed() || !dragOrigin) return;
-    win.setPosition(dragOrigin[0] + Math.round(d.dx), dragOrigin[1] + Math.round(d.dy));
+    const x = dragOrigin[0] + Math.round(d.dx);
+    const y = dragOrigin[1] + Math.round(d.dy);
+    const [cw, ch] = win.getSize();
+    const sizeOk = Math.abs(cw - expectSize.w) <= 2 && Math.abs(ch - expectSize.h) <= 2;
+    if (sizeOk) {
+      win.setPosition(x, y);
+    } else {
+      // 只调 setPosition 会被 Windows 当成系统级移动，靠近屏幕边缘时触发吸附式
+      // 缩放（resizable:false 挡不住）。一旦发现尺寸被改，就每帧连尺寸一起钉住。
+      win.setBounds({ x, y, width: expectSize.w, height: expectSize.h }, false);
+    }
   });
   ipcMain.on('drag-end', () => {
     dragOrigin = null;
@@ -480,9 +577,15 @@ function registerIpc() {
       const p = clampToDisplay(x, y);
       win.setPosition(p.x, p.y);
       store.save({ pos: p }); cfg = store.get();
+      lastGoodPos = { x: p.x, y: p.y };
     }
+    // 等系统移动循环收尾后再清标志并强制归位
+    setTimeout(() => { dragActive = false; restoreWindowSize(); }, 150);
   });
-  ipcMain.on('refresh', () => { heartbeat(); runEgress(); });
+  ipcMain.on('refresh', () => {
+    if (process.env.NETMONITOR_TRACE === '1') log('TRACE ipc refresh');
+    heartbeat(); runEgress();
+  });
   ipcMain.on('open-panel', openPanel);
   ipcMain.on('menu', () => { if (tray) tray.popUpContextMenu(buildMenu()); });
 }
@@ -524,7 +627,7 @@ if (!app.requestSingleInstanceLock()) {
 
     const pname = probe.readProfileName();
     if (pname) { facts.profileName = pname; }
-    log('启动 NetMonitor v0.1.0 | 订阅: ' + (pname || '未知') + ' | 基线: ' + (cfg.baseline || '未建立'));
+    log('启动 NetMonitor v' + app.getVersion() + ' | 订阅: ' + (pname || '未知') + ' | 基线: ' + (cfg.baseline || '未建立'));
 
     registerIpc();
 
@@ -539,6 +642,12 @@ if (!app.requestSingleInstanceLock()) {
 
     createWindow();
     createTray();
+
+    if (process.env.NETMONITOR_TRACE === '1') {
+      setInterval(() => {
+        if (win && !win.isDestroyed()) log('TRACE bounds ' + JSON.stringify(win.getBounds()));
+      }, 2000);
+    }
 
     // 调试：--shot 截图后退出，用于验证渲染而不依赖桌面截屏
     if (process.argv.includes('--shot')) {
