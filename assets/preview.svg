@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="366" viewBox="0 0 680 366" role="img" aria-label="netwatch 五种状态预览">
+  <title>netwatch 五种状态</title>
+  <desc>绿色代理正常、蓝色换网仅系统代理、黄色代理不通、红色可能直连、灰色数据过期。</desc>
+  <rect width="680" height="366" fill="#FFFFFF"/>
+
+  <g font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif">
+    <!-- 1 绿 -->
+    <g>
+      <rect x="24" y="20" width="258" height="46" rx="12" fill="#FFFFFF" stroke="#E3E5E8"/>
+      <circle cx="46" cy="43" r="5" fill="#1E7B45"/>
+      <text x="60" y="37" font-size="12.5" font-weight="500" fill="#1F2328">示例订阅 · 代理正常</text>
+      <text x="60" y="52" font-size="10.5" fill="#6B7280">AWS日本10 · 120ms</text>
+      <text x="302" y="37" font-size="12" fill="#5F6368">全部探测通过</text>
+      <text x="302" y="52" font-size="11" fill="#9AA0A6">出口可达 + 路径已捕获</text>
+    </g>
+
+    <!-- 2 蓝 -->
+    <g>
+      <rect x="24" y="86" width="258" height="46" rx="12" fill="#FFFFFF" stroke="#E3E5E8"/>
+      <circle cx="46" cy="109" r="5" fill="#1A56DB"/>
+      <text x="60" y="103" font-size="12.5" font-weight="500" fill="#1F2328">换网 · 仅系统代理（未开 TUN）</text>
+      <text x="60" y="118" font-size="10.5" fill="#6B7280">部分程序会绕过直连</text>
+      <text x="302" y="103" font-size="12" fill="#5F6368">换了网络且 TUN 未开</text>
+      <text x="302" y="118" font-size="11" fill="#9AA0A6">3 分钟后自动消隐</text>
+    </g>
+
+    <!-- 3 黄 -->
+    <g>
+      <rect x="24" y="152" width="258" height="46" rx="12" fill="#FFFFFF" stroke="#E3E5E8"/>
+      <circle cx="46" cy="175" r="5" fill="#8A6100"/>
+      <text x="60" y="169" font-size="12.5" font-weight="500" fill="#1F2328">代理不通 · 国内直连可能仍可用</text>
+      <text x="60" y="184" font-size="10.5" fill="#6B7280">全部 12 个节点超时</text>
+      <text x="302" y="169" font-size="12" fill="#5F6368">路径已捕获但出不去</text>
+      <text x="302" y="184" font-size="11" fill="#9AA0A6">不泄露，但代理不可用</text>
+    </g>
+
+    <!-- 4 红 -->
+    <g>
+      <rect x="24" y="218" width="258" height="46" rx="12" fill="#FFFFFF" stroke="#E3E5E8"/>
+      <circle cx="46" cy="241" r="5" fill="#C5221F"/>
+      <text x="60" y="235" font-size="12.5" font-weight="500" fill="#1F2328">可能直连 / 入口不通 · 看面板</text>
+      <text x="60" y="250" font-size="10.5" fill="#6B7280">系统代理与 TUN 均未开启</text>
+      <text x="302" y="235" font-size="12" fill="#5F6368">流量没进代理管道</text>
+      <text x="302" y="250" font-size="11" fill="#9AA0A6">静默泄露，风险最高</text>
+    </g>
+
+    <!-- 5 灰 -->
+    <g>
+      <rect x="24" y="284" width="258" height="46" rx="12" fill="#FFFFFF" stroke="#E3E5E8"/>
+      <circle cx="46" cy="307" r="5" fill="#5F6368"/>
+      <text x="60" y="301" font-size="12.5" font-weight="500" fill="#1F2328">未知 · 数据已过期</text>
+      <text x="60" y="316" font-size="10.5" fill="#6B7280">最近一次有效探测 52 秒前</text>
+      <text x="302" y="301" font-size="12" fill="#5F6368">读不到状态或探测失败</text>
+      <text x="302" y="316" font-size="11" fill="#9AA0A6">"不知道"与"坏了"要分开</text>
+    </g>
+  </g>
+</svg>

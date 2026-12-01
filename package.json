@@ -1,0 +1,42 @@
+{
+  "name": "netmonitor",
+  "productName": "NetMonitor",
+  "version": "0.1.0",
+  "description": "常驻桌面的 Clash Verge / Verge Rev 网络状态指示灯，用五种颜色回答一个问题：流量现在到底走没走代理。",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "node scripts/start.js",
+    "check": "node scripts/start.js test/probe.test.js",
+    "test": "node test/state.test.js",
+    "icon": "node scripts/make-icon.js",
+    "pack": "node scripts/make-icon.js && node scripts/build.js"
+  },
+  "keywords": [
+    "clash",
+    "clash-verge",
+    "clash-verge-rev",
+    "mihomo",
+    "proxy",
+    "tray",
+    "desktop-widget",
+    "electron",
+    "network-monitor"
+  ],
+  "author": "Yves.Li",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/leeyper/NetMonitor.git"
+  },
+  "bugs": {
+    "url": "https://github.com/leeyper/NetMonitor/issues"
+  },
+  "homepage": "https://github.com/leeyper/NetMonitor#readme",
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.5.0"
+  }
+}

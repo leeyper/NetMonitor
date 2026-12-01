@@ -1,0 +1,30 @@
+# 依赖
+node_modules/
+package-lock.json.bak
+
+# 构建与打包产物
+dist/
+build/
+out/
+*.asar
+
+# 运行产物
+*.log
+logs/
+shot-*.png
+
+# 编辑器与 IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# 操作系统
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 环境变量与本地配置
+.env
+.env.*
+config.local.json
