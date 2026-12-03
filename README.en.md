@@ -192,6 +192,7 @@ NetMonitor/
 │   ├── core/               No Electron dependency — testable and portable
 │   │   ├── probe.js        All system and Clash interaction
 │   │   ├── state.js        Pure state machine functions
+│   │   ├── proxies.js      Picks the group actually carrying traffic (mode-aware)
 │   │   ├── config.js       Config read/write
 │   │   └── tray-icon.js    Tray icon PNG synthesized at runtime
 │   └── renderer/

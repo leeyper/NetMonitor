@@ -11,6 +11,7 @@ const probe = require('./core/probe');
 const { STATE, COLOR, evaluate, label, detail } = require('./core/state');
 const { createStore } = require('./core/config');
 const { dotPng } = require('./core/tray-icon');
+const { pickGroup, shorten } = require('./core/proxies');
 
 const WIN_W = 258;
 const WIN_H = 46;
@@ -133,7 +134,7 @@ async function heartbeatOnce() {
       const px = await probe.apiGet('/proxies', 2000);
       if (px.ok && px.data && px.data.proxies) {
         const all = px.data.proxies;
-        const g = pickGroup(all);
+        const g = pickGroup(all, mode);
         if (g) {
           node = shorten(g.now || '');
           const target = all[g.now];
@@ -175,6 +176,13 @@ async function heartbeatOnce() {
     facts.envChanged = false;
   }
 
+  // 模式切换会改变路由语义（全局 = 全量走代理，规则 = 按规则分流），
+  // 需要立刻重测出口，并在日志留痕便于回溯
+  if (facts.mode && mode && mode !== facts.mode) {
+    log('模式变化 ' + facts.mode + ' -> ' + mode);
+    lastEgressAt = 0;
+  }
+
   Object.assign(facts, {
     coreAlive, coreProcess: !!ctl, inboundOk, captured, captureMode,
     mode, tunEnabled, mixedPort, node, delay, nodeTotal, nodeDead, stale: false,
@@ -208,16 +216,6 @@ async function heartbeatOnce() {
   if (everSuccess && !facts.egressChecked) runEgress();
 }
 
-/** 节点名压缩：去掉国旗表情（Windows 不支持旗帜字形）与 "| 推荐" 后缀 */
-function shorten(name) {
-  if (!name) return '';
-  const s = String(name)
-    .replace(/[\u{1F1E6}-\u{1F1FF}]/gu, '')
-    .split('|')[0]
-    .trim();
-  return s.length > 18 ? s.slice(0, 18) + '…' : s;
-}
-
 /** 统计所选组内节点健康度：dead = 最近一次测速为 0ms 或失败的节点 */
 function countNodes(all, g) {
   const names = ((g && g.all) || []).filter(n => n && n !== 'DIRECT' && n !== 'REJECT');
@@ -233,21 +231,7 @@ function countNodes(all, g) {
   return { total: names.length, dead, tested };
 }
 
-/** 从全部代理组中挑一个"有真实节点"的组，用于显示当前节点 */
-function pickGroup(proxies) {
-  const groups = Object.values(proxies).filter(p => p && p.type &&
-    /Selector|URLTest|Fallback|LoadBalance/i.test(p.type) && p.name !== 'GLOBAL');
-  const bad = /剩余流量|到期|官网|套餐|有效期/;
-  for (const g of groups) {
-    const now = g.now || '';
-    if (!now || now === 'DIRECT' || now === 'REJECT') continue;
-    if (bad.test(now)) continue;
-    const target = proxies[now];
-    if (target && target.type && /Selector|URLTest|Fallback|LoadBalance/i.test(target.type)) continue;
-    return g;
-  }
-  return groups[0] || null;
-}
+/** 从全部代理组中挑一个"有真实节点"的组，用于显示当前节点（实现见 core/proxies.js） */
 
 let egressBusy = false;
 let egressRetryTimer = null;
@@ -334,7 +318,7 @@ function publish(dim) {
   if (forced && COLOR[forced]) current = { state: forced, reason: 'DEBUG' };
 
   const name = cfg.displayName || facts.profileName || '';
-  const title = label(current.state, name);
+  const title = label(current.state, name, { mode: facts.mode });
   const sub = detail(current.state, current.reason, {
     node: facts.node,
     delay: facts.delay,
@@ -342,6 +326,7 @@ function publish(dim) {
     nodeTotal: facts.nodeTotal,
     nodeDead: facts.nodeDead,
     egressStage: facts.egressStage,
+    mode: facts.mode,
     staleSec: Math.round((Date.now() - lastHeartbeatOk) / 1000),
     egressError: facts.egressError,
   });

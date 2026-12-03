@@ -102,12 +102,18 @@ function evaluate(f) {
   return { state: STATE.OK, reason: REASON.HEALTHY };
 }
 
-function label(state, name) {
+function label(state, name, ctx) {
   const n = name || '本机';
+  const mode = (ctx && ctx.mode) || '';
   switch (state) {
     case STATE.OK: return n + ' · 代理正常';
     case STATE.DIRECT: return '可能直连 / 入口不通 · 看面板';
-    case STATE.BLOCKED: return '代理不通 · 国内直连可能仍可用';
+    case STATE.BLOCKED:
+      // 全局模式下所有流量都走代理，出口失败等于全断；
+      // 规则模式下国内站点仍可直连，说法要区分开
+      return mode === 'global'
+        ? '代理不通 · 全流量受影响'
+        : '代理不通 · 国内直连可能仍可用';
     case STATE.DEGRADED: return '换网 · 仅系统代理（未开 TUN）';
     default: return '未知 · 数据已过期';
   }
@@ -118,7 +124,10 @@ function detail(state, reason, ctx) {
   if (state === STATE.OK) {
     const node = ctx.node || '未知节点';
     const delay = ctx.delay > 0 ? ctx.delay + 'ms' : '—';
-    return node + ' · ' + delay;
+    // 规则模式是默认态，不加标注；切到全局时给出显式提示，
+    // 让"模式已改变"这件事在组件上可见
+    const tag = ctx.mode === 'global' ? '全局 · ' : '';
+    return tag + node + ' · ' + delay;
   }
   if (state === STATE.DEGRADED) {
     return '网络环境已变化，部分程序会绕过代理直连';

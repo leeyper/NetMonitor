@@ -1,7 +1,7 @@
 'use strict';
 /** 状态机单元测试 —— 覆盖 7 个判定闸门与优先级 */
 
-const { evaluate, STATE, REASON, label } = require('../src/core/state');
+const { evaluate, STATE, REASON, label, detail } = require('../src/core/state');
 
 const base = {
   grace: false, stale: false, coreAlive: true, coreProcess: true,
@@ -49,8 +49,48 @@ console.log(label(STATE.DEGRADED, '示例订阅'));
 console.log(label(STATE.UNKNOWN, '示例订阅'));
 console.log('');
 
+// 模式感知：全局模式下文案与副标题需要区分
+const lRule = label(STATE.BLOCKED, '示例订阅', { mode: 'rule' });
+const lGlobal = label(STATE.BLOCKED, '示例订阅', { mode: 'global' });
+const dGlobalOk = detail(STATE.OK, 'HEALTHY', { node: '日本节点', delay: 120, mode: 'global' });
+const dRuleOk = detail(STATE.OK, 'HEALTHY', { node: '日本节点', delay: 120, mode: 'rule' });
+console.log('黄灯(规则): ' + lRule);
+console.log('黄灯(全局): ' + lGlobal);
+console.log('绿灯(全局): ' + dGlobalOk);
+console.log('绿灯(规则): ' + dRuleOk);
+if (lRule === lGlobal) {
+  console.log('  ! 全局/规则模式的黄灯文案应不同');
+  process.exit(1);
+}
+if (!dGlobalOk.startsWith('全局 · ') || dRuleOk.startsWith('全局')) {
+  console.log('  ! 全局模式的副标题标注不符合预期');
+  process.exit(1);
+}
+console.log('');
+
+// 选组逻辑：全局模式必须读 GLOBAL 组，否则显示的节点与实际链路不符
+const { pickGroup } = require('../src/core/proxies');
+const px = {
+  GLOBAL: { name: 'GLOBAL', type: 'Selector', now: '全局节点', all: ['全局节点', '规则节点'] },
+  '规则选择': { name: '规则选择', type: 'Selector', now: '规则节点', all: ['规则节点'] },
+  '全局节点': { name: '全局节点', type: 'Shadowsocks' },
+  '规则节点': { name: '规则节点', type: 'Shadowsocks' },
+};
+const gRule = pickGroup(px, 'rule');
+const gGlobal = pickGroup(px, 'global');
+console.log('选组(规则): ' + (gRule && gRule.name));
+console.log('选组(全局): ' + (gGlobal && gGlobal.name));
+if (!gRule || gRule.name !== '规则选择') {
+  console.log('  ! 规则模式选组不符合预期');
+  process.exit(1);
+}
+if (!gGlobal || gGlobal.name !== 'GLOBAL') {
+  console.log('  ! 全局模式应取 GLOBAL 组');
+  process.exit(1);
+}
+console.log('');
+
 // 失败计数文案
-const { detail } = require('../src/core/state');
 const d1 = detail(STATE.BLOCKED, REASON.EGRESS_FAIL, { nodeTotal: 12, nodeDead: 12 });
 const d2 = detail(STATE.BLOCKED, REASON.EGRESS_FAIL, { nodeTotal: 12, nodeDead: 5 });
 const d3 = detail(STATE.BLOCKED, REASON.EGRESS_FAIL, { nodeTotal: 0, nodeDead: 0, egressStage: 'http', egressError: '超时' });
