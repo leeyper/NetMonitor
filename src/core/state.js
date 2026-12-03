@@ -137,7 +137,12 @@ function detail(state, reason, ctx) {
       if (dead > 0 && total > 0) {
         return dead >= total ? '全部 ' + total + ' 个节点超时' : dead + '/' + total + ' 节点超时';
       }
-      return '经代理出口探测失败：' + (ctx.egressError || '超时');
+      // 分阶段给结论：隧道都建不起来是代理问题，隧道通了但目标不回包是目标问题
+      const stage = ctx.egressStage;
+      if (stage === 'connect' || stage === 'tunnel') {
+        return '无法建立代理隧道：' + (ctx.egressError || '失败');
+      }
+      return '隧道已建立但目标无响应：' + (ctx.egressError || '超时');
     }
     default: return '';
   }

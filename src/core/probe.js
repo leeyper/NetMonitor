@@ -23,8 +23,20 @@ const { execFile, spawn } = require('child_process');
 
 const PLATFORM = process.platform;
 
-const EGRESS_HOST = 'cp.cloudflare.com';
-const EGRESS_PATH = '/generate_204';
+/**
+ * 出口探测目标（按顺序尝试，任一通过即视为出口正常）
+ *
+ * 选型依据是同一节点下的实测数据：
+ *   www.google.com       ~500ms，稳定
+ *   cp.cloudflare.com    2000–2900ms，偏慢；6s 超时下余量不足，网络抖动时易被误判
+ *
+ * 目标必须"确定会被规则代理出去"的境外域名。国内域名（如 connect.rom.miui.com）
+ * 虽然只有 100ms，但很可能命中 DIRECT 规则，测到的是直连而非代理出口，属假通过。
+ */
+const EGRESS_TARGETS = [
+  { host: 'www.google.com', path: '/generate_204' },
+  { host: 'cp.cloudflare.com', path: '/generate_204' },
+];
 const TCP_PORTS = [9097, 9090, 9091];
 const TUN_SUBNET_PREFIX = '198.18.';
 
@@ -269,43 +281,52 @@ function checkTunAdapter() {
  * 出口探测：经本地 mixed-port 建立 CONNECT 隧道，验证真实链路
  * 只验证可达性，不校验证书链（节点可能做 MITM）
  */
-function checkEgress(port, timeoutMs) {
+function checkEgress(port, timeoutMs, target) {
+  const tgt = target || EGRESS_TARGETS[0];
+  const host = tgt.host;
+  const reqPath = tgt.path;
+  const limit = timeoutMs || 8000;
+
   return new Promise(resolve => {
     const t0 = Date.now();
     let done = false;
+    let stage = 'connect';
     const finish = (ok, error) => {
       if (done) return;
       done = true;
-      resolve({ ok, error: error || '', ms: Date.now() - t0 });
+      resolve({ ok, error: error || '', ms: Date.now() - t0, stage, host });
     };
     if (!port) return finish(false, '端口未知');
 
     const req = http.request({
       host: '127.0.0.1', port, method: 'CONNECT',
-      path: EGRESS_HOST + ':443',
-      headers: { Host: EGRESS_HOST + ':443' },
-      timeout: timeoutMs || 6000,
+      path: host + ':443',
+      headers: { Host: host + ':443' },
+      timeout: limit,
     });
 
     req.on('connect', (res, socket) => {
       if (res.statusCode !== 200) {
         socket.destroy();
+        stage = 'tunnel';
         return finish(false, '隧道拒绝 HTTP ' + res.statusCode);
       }
-      const t = tls.connect({ socket, servername: EGRESS_HOST, rejectUnauthorized: false }, () => {
-        t.write('GET ' + EGRESS_PATH + ' HTTP/1.1\r\nHost: ' + EGRESS_HOST +
+      stage = 'tls';
+      const t = tls.connect({ socket, servername: host, rejectUnauthorized: false }, () => {
+        stage = 'http';
+        t.write('GET ' + reqPath + ' HTTP/1.1\r\nHost: ' + host +
           '\r\nUser-Agent: NetMonitor/0.1\r\nConnection: close\r\n\r\n');
       });
       let buf = '';
       t.on('data', d => { buf += d.toString('latin1'); });
       t.on('end', () => {
         const m = buf.match(/^HTTP\/1\.[01]\s+(\d{3})/);
-        if (!m) return finish(false, '响应无法解析');
+        if (!m) return finish(false, '无响应（收到 ' + buf.length + ' 字节）');
         const code = parseInt(m[1], 10);
         finish(code === 204 || code === 200, code === 204 || code === 200 ? '' : 'HTTP ' + code);
       });
       t.on('error', e => finish(false, e.code || 'tls-error'));
-      t.setTimeout(timeoutMs || 6000, () => { t.destroy(); finish(false, '超时'); });
+      t.setTimeout(limit, () => { t.destroy(); finish(false, '超时'); });
     });
     req.on('timeout', () => { req.destroy(); finish(false, '超时'); });
     req.on('error', e => finish(false, e.code || 'connect-fail'));
@@ -418,6 +439,7 @@ async function openVergePanel() {
 
 module.exports = {
   PLATFORM,
+  EGRESS_TARGETS,
   vergeDir: VERGE_DIR,
   readVergeRuntime,
   readProfileName,

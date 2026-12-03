@@ -61,7 +61,7 @@ NetMonitor 把这两件事拆成**两条独立链路**分别验证：
 | 操作系统 | Windows 10 / 11（已验证）；macOS、Linux 已做平台适配但未实机验证 |
 | 运行时 | Node.js ≥ 18（开发与打包需要；免安装包不需要） |
 | 代理客户端 | Clash Verge / Clash Verge Rev（基于 mihomo 内核） |
-| 网络 | 需要能访问 `cp.cloudflare.com` 用于出口探测，可自行替换 |
+| 网络 | 需要能访问 `www.google.com`（主）与 `cp.cloudflare.com`（备）用于出口探测；两者均可在源码中替换 |
 
 ## 安装与运行
 
@@ -165,7 +165,7 @@ npm run check
 | 入口端口 | TCP 连接 `127.0.0.1:mixedPort` | 10s |
 | 系统代理 | `session.resolveProxy()`（Chromium 解析器） | 10s |
 | TUN 网卡 | 枚举本机网卡，匹配接口名或 `198.18.0.0/16` | 10s |
-| 出口连通 | 经 mixed-port 建 CONNECT 隧道访问 `generate_204` | 60s |
+| 出口连通 | 经 mixed-port 建 CONNECT 隧道，按序访问两个 `generate_204` 目标 | 60s |
 | 网络基线 | 默认网关 + 本机网段集合，用于识别换网 | 10s |
 
 ### 判定顺序
@@ -258,7 +258,7 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm run pack
 ```
 
 **会不会把访问过的网址传出去？**
-不会。日志只记录状态跃迁（`from → to`、原因码、耗时），不记录任何 URL、连接目标或流量内容。唯一的外发请求是出口探测，固定访问 `cp.cloudflare.com/generate_204`。
+不会。日志只记录状态跃迁（`from → to`、原因码、耗时、探测阶段），不记录任何 URL、连接目标或流量内容。唯一的外发请求是出口探测，依次尝试 `www.google.com/generate_204` 与 `cp.cloudflare.com/generate_204`。
 
 ## 贡献
 

@@ -58,7 +58,7 @@ Priority order: **gray > red > yellow > blue > green**. Red outranks yellow beca
 | OS | Windows 10 / 11 (verified); macOS and Linux are wired up but untested on real hardware |
 | Runtime | Node.js ≥ 18 (for development and packaging; not needed for the portable build) |
 | Proxy client | Clash Verge / Clash Verge Rev (mihomo core) |
-| Network | Reachability to `cp.cloudflare.com` for the egress probe; configurable in source |
+| Network | Reachability to `www.google.com` (primary) and `cp.cloudflare.com` (fallback) for the egress probe; both are configurable in source |
 
 ## Install and run
 
@@ -255,7 +255,7 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm run pack
 ```
 
 **Does it report which sites I visit?**
-No. Logs only record state transitions (`from → to`, reason code, latency). No URLs, connection targets or traffic content are stored. The only outbound request is the egress probe to `cp.cloudflare.com/generate_204`.
+No. Logs only record state transitions (`from → to`, reason code, latency, probe stage). No URLs, connection targets or traffic content are stored. The only outbound requests are the egress probes, which try `www.google.com/generate_204` then `cp.cloudflare.com/generate_204`.
 
 ## Contributing
 

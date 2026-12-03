@@ -16,6 +16,12 @@ const WIN_W = 258;
 const WIN_H = 46;
 const DOT_SIZE = 34;
 
+// 单目标探测超时：实测主目标约 500ms，留足抖动余量；
+// 原先 6s 配上 2.5s 的慢目标，余量不足会误报黄灯。
+const EGRESS_TIMEOUT_MS = 8000;
+// 出口失败后的复核间隔：一次抖动不应把黄色钉满整个轮询周期
+const EGRESS_RETRY_MS = 15000;
+
 let win = null;
 let tray = null;
 let store = null;
@@ -45,6 +51,8 @@ const facts = {
   egressOk: false,
   egressChecked: false,
   egressError: '',
+  egressStage: '',
+  egressHost: '',
   egressMs: 0,
   envChanged: false,
   stale: false,
@@ -242,22 +250,54 @@ function pickGroup(proxies) {
 }
 
 let egressBusy = false;
+let egressRetryTimer = null;
+
+/**
+ * 出口探测：按顺序尝试多个目标，任一通过即判定出口正常。
+ * 失败后 15 秒复核一次——一次网络抖动不应把黄色钉满整个轮询周期。
+ */
 async function runEgress() {
-  // 单击刷新与定时器可能同时触发；并发的探测只会互相竞争带宽，
-  // 还会把 lastEgressAt 写成乱序值，因此同一时刻只允许一个出口探测。
   if (egressBusy) return;
   egressBusy = true;
   try {
+    if (egressRetryTimer) { clearTimeout(egressRetryTimer); egressRetryTimer = null; }
     if (process.env.NETMONITOR_TRACE === '1') log('TRACE egress start');
+
     const port = facts.mixedPort || probe.readVergeRuntime().mixedPort;
-    const r = await probe.checkEgress(port, 6000);
-    facts.egressOk = r.ok;
+    let last = null;
+
+    for (const target of probe.EGRESS_TARGETS) {
+      const r = await probe.checkEgress(port, EGRESS_TIMEOUT_MS, target);
+      last = r;
+      if (r.ok) {
+        facts.egressOk = true;
+        facts.egressChecked = true;
+        facts.egressError = '';
+        facts.egressStage = '';
+        facts.egressHost = r.host;
+        facts.egressMs = r.ms;
+        lastEgressAt = Date.now();
+        log('出口探测 OK ' + r.ms + 'ms ' + r.host + ' port=' + port);
+        recompute();
+        return;
+      }
+      log('出口探测失败 ' + r.host + ' 阶段=' + r.stage + ' ' + r.error + ' ' + r.ms + 'ms');
+    }
+
+    facts.egressOk = false;
     facts.egressChecked = true;
-    facts.egressError = r.error;
-    facts.egressMs = r.ms;
+    facts.egressError = last ? last.error : '未知';
+    facts.egressStage = last ? last.stage : 'connect';
+    facts.egressHost = last ? last.host : '';
+    facts.egressMs = last ? last.ms : 0;
     lastEgressAt = Date.now();
-    log('出口探测 ' + (r.ok ? 'OK' : 'FAIL(' + r.error + ')') + ' ' + r.ms + 'ms port=' + port);
+    log('出口探测 FAIL 全部目标失败 最后阶段=' + facts.egressStage + ' ' + facts.egressError);
     recompute();
+
+    egressRetryTimer = setTimeout(() => {
+      egressRetryTimer = null;
+      runEgress();
+    }, EGRESS_RETRY_MS);
   } finally {
     egressBusy = false;
   }
@@ -301,6 +341,7 @@ function publish(dim) {
     port: facts.mixedPort,
     nodeTotal: facts.nodeTotal,
     nodeDead: facts.nodeDead,
+    egressStage: facts.egressStage,
     staleSec: Math.round((Date.now() - lastHeartbeatOk) / 1000),
     egressError: facts.egressError,
   });
@@ -342,7 +383,11 @@ function diagnosticText() {
   lines.push('入口可连: ' + facts.inboundOk + ' (port ' + (facts.mixedPort || '?') + ')');
   lines.push('流量捕获: ' + facts.captured + ' | 方式: ' + facts.captureMode);
   lines.push('TUN 配置: ' + facts.tunEnabled + ' | 模式: ' + (facts.mode || '?'));
-  lines.push('出口探测: ' + (facts.egressChecked ? (facts.egressOk ? 'OK ' + facts.egressMs + 'ms' : 'FAIL ' + facts.egressError) : '未执行'));
+  lines.push('出口探测: ' + (facts.egressChecked
+    ? (facts.egressOk
+      ? 'OK ' + facts.egressMs + 'ms（' + facts.egressHost + '）'
+      : 'FAIL 阶段=' + facts.egressStage + ' ' + facts.egressError + '（' + facts.egressHost + '）')
+    : '未执行'));
   lines.push('当前节点: ' + (facts.node || '-') + ' ' + (facts.delay ? facts.delay + 'ms' : ''));
   lines.push('控制器: ' + (probe.controller ? probe.controller.type : '未发现'));
   lines.push('网络基线: ' + (cfg.baseline || '-') + ' | 已变化: ' + facts.envChanged);

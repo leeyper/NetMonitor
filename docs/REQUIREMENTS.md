@@ -165,7 +165,7 @@
 | `controllerSecret` | 空 | **使用 Windows DPAPI 加密存储**，禁止明文写入配置文件 |
 | `displayName` | 空 | 状态文案前缀；留空自动读取当前订阅名 |
 | `mixedPort` | 自动从 `/configs` 读取 | 不硬编码，避免用户改端口后失效 |
-| `probeUrl` | `https://cp.cloudflare.com/generate_204` | 支持多源回退 |
+| `probeUrl` | `www.google.com/generate_204` → `cp.cloudflare.com/generate_204` | 按序回退，任一通过即视为出口正常（0.1.2 起） |
 | `exitProbeUrl` | `https://cp.cloudflare.com/cdn-cgi/trace` | 可选功能，默认关闭 |
 | `expectRegions` | 空 | 期望出口地区白名单，如 `JP,HK,SG`；为空则不做地区校验 |
 | `heartbeatSec` | 10 | 心跳周期 |

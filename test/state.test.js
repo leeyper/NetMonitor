@@ -53,12 +53,18 @@ console.log('');
 const { detail } = require('../src/core/state');
 const d1 = detail(STATE.BLOCKED, REASON.EGRESS_FAIL, { nodeTotal: 12, nodeDead: 12 });
 const d2 = detail(STATE.BLOCKED, REASON.EGRESS_FAIL, { nodeTotal: 12, nodeDead: 5 });
-const d3 = detail(STATE.BLOCKED, REASON.EGRESS_FAIL, { nodeTotal: 0, nodeDead: 0, egressError: '超时' });
+const d3 = detail(STATE.BLOCKED, REASON.EGRESS_FAIL, { nodeTotal: 0, nodeDead: 0, egressStage: 'http', egressError: '超时' });
+const d4 = detail(STATE.BLOCKED, REASON.EGRESS_FAIL, { nodeTotal: 0, nodeDead: 0, egressStage: 'tunnel', egressError: '隧道拒绝 HTTP 502' });
 console.log('副文案(全部超时): ' + d1);
 console.log('副文案(部分超时): ' + d2);
-console.log('副文案(无统计):   ' + d3);
+console.log('副文案(目标无响应): ' + d3);
+console.log('副文案(隧道失败):   ' + d4);
 if (d1 !== '全部 12 个节点超时' || d2 !== '5/12 节点超时') {
   console.log('  ! 失败计数文案不符合预期');
+  process.exit(1);
+}
+if (!d3.includes('目标无响应') || !d4.includes('无法建立代理隧道')) {
+  console.log('  ! 分阶段文案不符合预期');
   process.exit(1);
 }
 console.log('');
